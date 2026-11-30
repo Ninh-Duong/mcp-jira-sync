@@ -66,7 +66,7 @@ Every file is encrypted: opening one shows only a Fernet token. The format is a 
 
 ## 5. Inside an MCP hub
 
-Spawn `python <JIRA_SYNC_PATH>/server.py` as a stdio child and inject `JIRA_*` / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR`, or mount it in a Python hub with `register_jira_tools(app)`: [PARENT_MCP_GUIDE.md](PARENT_MCP_GUIDE.md). Each value: env > the hub's `jira` block > this repo's `.env` (fallback); `jira_check_connection` prints the source of each. mcp-hub specifics: [README.md](../README.md#running-under-mcp-hub).
+Spawn `python <JIRA_SYNC_PATH>/server.py` as a stdio child and inject `JIRA_*` / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR`, or mount it in a Python hub with `register_jira_tools(app)`: [PARENT_MCP_GUIDE.md](PARENT_MCP_GUIDE.md). Each value: env > this repo's `.env` > the hub's `jira` block (fallback); `jira_check_connection` prints the source of each. mcp-hub specifics: [README.md](../README.md#running-under-mcp-hub).
 
 ## 6. Debugging
 

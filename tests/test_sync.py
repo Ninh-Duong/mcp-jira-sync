@@ -763,7 +763,7 @@ class TestContracts(unittest.TestCase):
         self.assertIsNone(extract_issue_key("https://team-2.atlassian.net/"))
         self.assertIsNone(extract_issue_key("hello"))
 
-    def test_config_priority_env_then_central_then_dotenv(self):
+    def test_config_priority_env_then_dotenv_then_central(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         env_file = tmp / ".env"
@@ -783,8 +783,9 @@ class TestContracts(unittest.TestCase):
             with patch.dict(os.environ, {"JIRA_AI_CONTEXT_KEY": "env-key"}):
                 env_key = load_config().ai_context_key
         self.assertEqual(cfg.api_token, "env-token")  # process env wins
-        self.assertEqual(cfg.email, "central@x")  # central beats .env
-        self.assertEqual(cfg.base_url, "https://dotenv.atlassian.net")  # .env is the fallback
+        self.assertEqual(cfg.email, "dotenv@x")  # .env beats central
+        self.assertEqual(cfg.base_url, "https://dotenv.atlassian.net")
+        self.assertEqual(cfg.sources["email"], "local")
         self.assertEqual(cfg.ai_context_key, "central-key")
         self.assertEqual(env_key, "env-key")
 

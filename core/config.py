@@ -73,8 +73,8 @@ class JiraConfig:
 def load_config() -> JiraConfig:
     """Loads Jira configuration with priority:
     1. Process Environment Variables (injected dynamically by Master MCP)
-    2. Central JSON Secrets file (via CENTRAL_CONFIG_PATH; a relative path resolves against BASE_DIR)
-    3. Local .env file (standalone CLI fallback)
+    2. Local .env file (the child's own config wins over the Hub)
+    3. Central JSON Secrets file (via CENTRAL_CONFIG_PATH; a relative path resolves against BASE_DIR)
     Empty values count as unset. config.sources records which one supplied each field.
     """
     local = _local_env()
@@ -101,7 +101,7 @@ def load_config() -> JiraConfig:
     sources: Dict[str, str] = {}
 
     def pick(env_key: str, central_key: str) -> str:
-        candidates = (("env", os.getenv(env_key)), ("hub", central_jira.get(central_key)), ("local", local.get(env_key)))
+        candidates = (("env", os.getenv(env_key)), ("local", local.get(env_key)), ("hub", central_jira.get(central_key)))
         for source, value in candidates:
             text = str(value or "").strip()
             if text:

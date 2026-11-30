@@ -44,7 +44,7 @@ If a task needs real data in a tracked file, stop and tell the user why it can't
 |---|---|
 | `server.py` | MCP layer only: `jira_instructions(prefix)`, the 5 tool functions, `register_jira_tools(app, prefix)`, `create_server()`, `main()` |
 | `cli.py` | Interactive terminal only: login flow, permission audit, menu. The only place `input()`/`print()` are allowed |
-| `core/config.py` | Paths (`BASE_DIR`, `AI_CONTEXT_DIR`, `TICKETS_DIR`, `CATALOG_FILE`), `JiraConfig` (incl. `ai_context_key`), `load_config()` (priority env > central JSON > `.env`), `save_config()` (writes a new key only when none exists), permission/scope constants |
+| `core/config.py` | Paths (`BASE_DIR`, `AI_CONTEXT_DIR`, `TICKETS_DIR`, `CATALOG_FILE`), `JiraConfig` (incl. `ai_context_key`), `load_config()` (priority env > `.env` > central JSON), `save_config()` (writes a new key only when none exists), permission/scope constants |
 | `core/vault.py` | Encryption at rest (Fernet): `unlock(config)` (the access gate: key + live Jira login), `write_encrypted`, `read_encrypted`, `NoAccessError`, `ENC_SUFFIX`. The only module that uses the cipher |
 | `core/jira_client.py` | Jira REST v3 over `httpx`: cloudId resolution, direct vs gateway endpoint fallback, `verify_account`, `check_permissions`, `get_issue`, `download_attachment` (size-capped, into memory) |
 | `core/sync_service.py` | `SyncService.sync(key) -> SyncResult`: the pipeline (gate → fetch → assets → ADF → ticket.md → history.md → catalog, all encrypted). `read_synced_file`, `extract_issue_key`, `FRONTMATTER_KEYS` |
@@ -117,7 +117,7 @@ Registered by `register_jira_tools(app, prefix="")`; names below are with an emp
 ## 5. Parent MCP / hub
 
 This server is designed to be a child of an MCP hub:
-- **Subprocess (any hub language)**: spawn `python <PATH>/server.py` over stdio, inject `JIRA_*` (including `JIRA_AI_CONTEXT_KEY`) / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR` as env. Priority per value: env > central `jira` block > this repo's `.env` > default; a relative `CENTRAL_CONFIG_PATH` resolves against the repo root; a missing or broken central file logs a warning and falls back to `.env` ([docs/JIRA_ACCESS.md §3](docs/JIRA_ACCESS.md#3-configuration-sources-and-priority)).
+- **Subprocess (any hub language)**: spawn `python <PATH>/server.py` over stdio, inject `JIRA_*` (including `JIRA_AI_CONTEXT_KEY`) / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR` as env. Priority per value: env > this repo's `.env` > central `jira` block > default; a relative `CENTRAL_CONFIG_PATH` resolves against the repo root; a missing or broken central file logs a warning and falls back to `.env` ([docs/JIRA_ACCESS.md §3](docs/JIRA_ACCESS.md#3-configuration-sources-and-priority)).
 - **In-process (Python hub)**: `from server import register_jira_tools, jira_instructions`, then `register_jira_tools(hub_app)`. Tool names already start with `jira_`; pass a `prefix` only if the hub has a name clash.
 
 Details and examples: [docs/PARENT_MCP_GUIDE.md](docs/PARENT_MCP_GUIDE.md). Connecting an AI client: [docs/AI_AGENT_SETUP.md](docs/AI_AGENT_SETUP.md). Running under mcp-hub: [README.md](README.md#running-under-mcp-hub). When the launch command, env variables, config keys, or tool names change, update both files in the same change, and also `../mcp-hub/docs/mcps/mcp-jira-sync.md` and `../mcp-hub/config/mcps/mcp-jira-sync.example.json`.
