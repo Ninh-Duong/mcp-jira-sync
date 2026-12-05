@@ -4,7 +4,7 @@ This is the list of what the project does, and **does not** do. An agent adding 
 
 **Product goal (one line)**: let an AI agent read the full, current context of one Jira ticket (requirements, images, history, relations) before it works on it, with **read-only** access to Jira and an **encrypted** local cache that only a logged-in user can open.
 
-Typical use, through mcp-hub: `/mcp-hub mcp-jira-sync PROJ-123 read this ticket first, then we discuss the feature`. The agent reads the cached ticket (F8), syncs it (F1) only when it is missing, stale, or the user asks (an unchanged ticket costs one small request, F9), lists every use case, and waits.
+Typical use, through batonworks: `/batonworks mcp-jira-sync PROJ-123 read this ticket first, then we discuss the feature`. The agent reads the cached ticket (F8), syncs it (F1) only when it is missing, stale, or the user asks (an unchanged ticket costs one small request, F9), lists every use case, and waits.
 
 **Global non-goals**:
 - No writes to Jira (no comments, transitions, field edits).
@@ -71,7 +71,7 @@ Non-goals: no filtering or search parameters until an agent needs them (then add
 Rules:
 1. The CLI prints the required permissions and scopes ([JIRA_ACCESS.md](JIRA_ACCESS.md)), asks for URL, email, and token (Enter keeps the saved value), verifies, audits `BROWSE_PROJECTS`, then saves to `.env`, keeping every other line in it. When no source has a `JIRA_AI_CONTEXT_KEY` yet, it also writes a new one (F7); an existing key is never replaced, so switching account keeps old data readable.
 2. A missing `BROWSE_PROJECTS` is a **warning** with a y/n prompt, not a block (the global check can be false while one project still grants access).
-3. The MCP tool never asks for or saves credentials; it tells the agent to have the user run `python cli.py` (standalone; under mcp-hub fix the `jira` block in the Hub private config).
+3. The MCP tool never asks for or saves credentials; it tells the agent to have the user run `python cli.py` (standalone; under batonworks fix the `jira` block in the Hub private config).
 4. Credential priority, per value: process env > `.env` > central JSON (`CENTRAL_CONFIG_PATH`, relative to the repo root) > default; empty = unset. A missing or broken central file is a logged warning, then `.env` is used.
 5. The CLI start-up check and `jira_check_connection` (success text still starts with `✅`) report each value's source, `env` | `hub` | `local` | `unset`: names only, never values or the central file path.
 
@@ -86,7 +86,7 @@ Non-goals: no multi-account switching inside the MCP server, no keychain storage
 
 Rules: stdio transport; sends `jira_instructions()` on connect; 5 tools with annotations ([AGENTS.md §4](../AGENTS.md#4-mcp-tools-reference)); importing `server` has no side effects besides logger setup; nothing is written to stdout except JSON-RPC. Works with mcp 1.x (`FastMCP`) and 2.x (`MCPServer`).
 
-Non-goals: no HTTP/SSE transport, no MCP resources or prompts. The `/mcp-hub mcp-jira-sync <task>` command is the hub's prompt (it loads the hub's `docs/mcps/mcp-jira-sync.md`), so this server needs none.
+Non-goals: no HTTP/SSE transport, no MCP resources or prompts. The `/batonworks mcp-jira-sync <task>` command is the hub's prompt (it loads the hub's `contracts/mcp-jira-sync.md`), so this server needs none.
 
 ## F6. Pre-flight environment check
 
@@ -112,7 +112,7 @@ Rules:
 1. Every file under `.ai-context/` is a Fernet token (`cryptography`: AES-128-CBC + HMAC-SHA256, authenticated) named `<name>.enc`. Plaintext never touches the disk: images are encrypted from memory.
 2. The key is `JIRA_AI_CONTEXT_KEY` (process env > `.env` > central JSON `ai_context_key`, the same priority as the token). The CLI writes one at the first login. The server never writes it: under a hub it comes from `.env` when filled, else from the hub's `ai_context_key` (so the CLI and the hub share one key); with `PYTHON_DOTENV_DISABLED=1` it must be injected.
 3. The gate `unlock(config)` passes only when the key is set and valid **and** `verify_account()` succeeds. It runs on every sync, read, and list call. A successful login check is reused for `ACCESS_TTL_SECONDS` (60 s) per process and account (site + email + token, kept only as a SHA-256 fingerprint); the key is checked every time, and a failed check is never cached. So a revoked token can still read for up to 60 s.
-4. A refusal, or a file that fails to decrypt (wrong key, edited file), gives a message starting with `No access:`. Agents are told to stop and send the user to `python cli.py` (standalone; under mcp-hub fix the `jira` block in the Hub private config).
+4. A refusal, or a file that fails to decrypt (wrong key, edited file), gives a message starting with `No access:`. Agents are told to stop and send the user to `python cli.py` (standalone; under batonworks fix the `jira` block in the Hub private config).
 5. The key and decrypted content are never logged. The log records only the error type of a failed access check.
 
 Non-goals: no per-user or per-project keys (one key per `.ai-context/`; share it with teammates who should read the same folder), no key rotation (a lost or changed key means deleting `.ai-context/` and syncing again), no hidden file or folder names (ticket keys and image names stay visible), no migration of old plaintext folders (re-sync or delete them).

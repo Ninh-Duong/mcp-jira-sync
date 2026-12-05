@@ -26,10 +26,10 @@ The CLI checks `BROWSE_PROJECTS` globally with `/mypermissions`. A `false` there
 
 ## 3. Configuration sources and priority
 
-Standalone, the server reads only its local `.env`. Under mcp-hub, `CENTRAL_CONFIG_PATH` points to the hub's file and the `jira` block there is used as the fallback behind the child's own `.env`. `load_config()` resolves **each value independently**, first match wins; an empty value counts as unset:
+Standalone, the server reads only its local `.env`. Under batonworks, `CENTRAL_CONFIG_PATH` points to the hub's file and the `jira` block there is used as the fallback behind the child's own `.env`. `load_config()` resolves **each value independently**, first match wins; an empty value counts as unset:
 
 1. **Process environment** (`env`): what a hub or MCP client entry injects.
-2. **Local `.env`** (`local`) in the repo root: written by the CLI login, read with `dotenv_values` (it never modifies `os.environ`). Skipped entirely when `PYTHON_DOTENV_DISABLED` is `1`/`true`/`yes` (manual opt-out; mcp-hub no longer sets it).
+2. **Local `.env`** (`local`) in the repo root: written by the CLI login, read with `dotenv_values` (it never modifies `os.environ`). Skipped entirely when `PYTHON_DOTENV_DISABLED` is `1`/`true`/`yes` (manual opt-out; batonworks no longer sets it).
 3. **Central JSON file** (`hub`) at `CENTRAL_CONFIG_PATH` (from env, or from `.env`). A relative path resolves against the repo root (`BASE_DIR`), not the current directory; `~` is expanded; an absolute path stays as is.
 4. Otherwise the default (`unset`).
 
@@ -73,6 +73,6 @@ A missing or unreadable central file is logged as a warning and skipped (the `.e
 | `[404] Ticket … was not found` | typo, or the ticket is hidden from you (Jira returns 404 for both) | check the key in the browser |
 | Images missing, `assets_count` lower than attachments | file over `MAX_ASSET_SIZE_MB`, or a download failed | see `logs/app.log`; raise the cap |
 | Hub credentials ignored | the old code let `.env` win over the central file | changed on request: the child's own `.env` now deliberately wins over the central file (process env > `.env` > central) |
-| `No access: JIRA_AI_CONTEXT_KEY is not set` | no key in any source (always the case under a hub until you add one) | run `python cli.py` once (standalone), or add `ai_context_key` to the central JSON (under mcp-hub: the `jira` block in the Hub private config) |
-| `No access: cannot log in to Jira …` | token expired/revoked, or no network | `python cli.py` → `[3]` to log in again (standalone; under mcp-hub fix the `jira` block in the Hub private config) |
+| `No access: JIRA_AI_CONTEXT_KEY is not set` | no key in any source (always the case under a hub until you add one) | run `python cli.py` once (standalone), or add `ai_context_key` to the central JSON (under batonworks: the `jira` block in the Hub private config) |
+| `No access: cannot log in to Jira …` | token expired/revoked, or no network | `python cli.py` → `[3]` to log in again (standalone; under batonworks fix the `jira` block in the Hub private config) |
 | `No access: cannot decrypt …` | the key is not the one the files were written with, or a file was edited | use the original key, or delete `.ai-context/` and re-sync |

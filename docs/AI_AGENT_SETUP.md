@@ -20,7 +20,7 @@ as an MCP server named mcp-jira-sync. Verify with jira_check_connection.
 - **Absolute paths, forward slashes**: `<JIRA_SYNC_PATH>/server.py`. No `~`, `%USERPROFILE%`, or `$HOME` inside `args`.
 - **Output folder**: the default `<JIRA_SYNC_PATH>/.ai-context` is fine, since you read through the tools. If you set `AI_CONTEXT_DIR` elsewhere, git-ignore it there (file names show ticket keys).
 - Never commit `.env`, `logs/`, or `.ai-context/`.
-- **Using mcp-hub?** Register the hub instead: it launches this server itself (server id `mcp-jira-sync`, see [README.md](../README.md#running-under-mcp-hub)). Don't add a direct entry as well.
+- **Using batonworks?** Register the hub instead: it launches this server itself (server id `mcp-jira-sync`, see [README.md](../README.md#running-under-batonworks)). Don't add a direct entry as well.
 
 ## 2. The server entry
 
@@ -55,7 +55,7 @@ uv sync --locked
 uv run --locked python utils/env_check.py
 uv run --locked python -c "import sys; print(sys.executable)"
 ```
-(Under mcp-hub, skip this: the hub's venv runs the server, see [README.md](../README.md#running-under-mcp-hub).) Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first if needed. Record the absolute interpreter printed by the last command: the clone's `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on macOS/Linux. Use this interpreter in the §2 entry and §4 commands. `uv run --locked python server.py` also starts the standalone server from the clone.
+(Under batonworks, skip this: the hub's venv runs the server, see [README.md](../README.md#running-under-batonworks).) Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first if needed. Record the absolute interpreter printed by the last command: the clone's `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on macOS/Linux. Use this interpreter in the §2 entry and §4 commands. `uv run --locked python server.py` also starts the standalone server from the clone.
 
 An existing environment can still use `python -m pip install -r requirements.txt` and `python utils/env_check.py`, with compatible ranges rather than locked versions.
 

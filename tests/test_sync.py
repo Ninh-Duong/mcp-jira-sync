@@ -848,7 +848,7 @@ class TestContracts(unittest.TestCase):
         )
         with patch.object(server, "load_config", return_value=cfg),                 patch.object(JiraClient, "_resolve_cloud_id", return_value=None),                 patch.object(JiraClient, "verify_account", return_value={"displayName": "Tester", "emailAddress": "e@x"}):
             text = server.jira_check_connection()
-        self.assertTrue(text.startswith("✅"))  # mcp-hub's smoke check relies on this prefix
+        self.assertTrue(text.startswith("✅"))  # the hub's smoke check relies on this prefix
         self.assertIn("Config source: base_url=hub, email=hub, api_token=hub, ai_context_key=local", text)
         self.assertNotIn("secret", text)
         with patch.object(server, "load_config", return_value=JiraConfig("", "", "")):
@@ -987,7 +987,7 @@ class TestPublicRepoHygiene(unittest.TestCase):
 
 
 class TestHubRequirements(unittest.TestCase):
-    """hub-requirements.json: mcp-hub warns when these keys are empty in the Hub file; core/config.py reads them there."""
+    """hub-requirements.json: batonworks warns when these keys are empty in the Hub file; core/config.py reads them there."""
 
     def test_declares_the_jira_keys_that_config_reads_from_the_central_file(self) -> None:
         root = Path(__file__).resolve().parents[1]

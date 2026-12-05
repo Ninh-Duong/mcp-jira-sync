@@ -10,7 +10,7 @@ uv run --locked python cli.py      # first run asks for Jira URL, email, API tok
 
 Run from the clone with Python 3.10+ and [uv](https://docs.astral.sh/uv/getting-started/installation/) installed. `python -m pip install -r requirements.txt` is an alternative for an existing environment, using compatible dependency ranges rather than locked versions.
 
-Token and permissions: [JIRA_ACCESS.md](JIRA_ACCESS.md). Under mcp-hub the hub's venv and private config are used instead: [README.md](../README.md#running-under-mcp-hub).
+Token and permissions: [JIRA_ACCESS.md](JIRA_ACCESS.md). Under batonworks the hub's venv and private config are used instead: [README.md](../README.md#running-under-batonworks).
 
 ## 2. CLI
 
@@ -41,7 +41,7 @@ For standalone use from the clone, run `uv run --locked python server.py` over s
 
 Every tool except `jira_check_connection` passes the access gate first: key set **and** a Jira login that works (checked at most once a minute per account), else `❌ No access: …`. Full contract (arguments, annotations): [AGENTS.md §4](../AGENTS.md#4-mcp-tools-reference).
 
-Typical agent flow (what `jira_instructions()` tells it, and what `/mcp-hub mcp-jira-sync PROJ-123 read this ticket` triggers through a hub):
+Typical agent flow (what `jira_instructions()` tells it, and what `/batonworks mcp-jira-sync PROJ-123 read this ticket` triggers through a hub):
 ```
 jira_read_ticket("PROJ-123")   → ❌ PROJ-123 has no synced 'ticket.md'. Call jira_sync_ticket first.   (or the cached ticket)
 jira_sync_ticket("PROJ-123")   → ✅ Ticket PROJ-123 synchronized (encrypted in .ai-context/). - Images: 2 (0 unchanged, not downloaded again)
@@ -66,7 +66,7 @@ Every file is encrypted: opening one shows only a Fernet token. The format is a 
 
 ## 5. Inside an MCP hub
 
-Spawn `python <JIRA_SYNC_PATH>/server.py` as a stdio child and inject `JIRA_*` / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR`, or mount it in a Python hub with `register_jira_tools(app)`: [PARENT_MCP_GUIDE.md](PARENT_MCP_GUIDE.md). Each value: env > this repo's `.env` > the hub's `jira` block (fallback); `jira_check_connection` prints the source of each. mcp-hub specifics: [README.md](../README.md#running-under-mcp-hub).
+Spawn `python <JIRA_SYNC_PATH>/server.py` as a stdio child and inject `JIRA_*` / `CENTRAL_CONFIG_PATH` / `AI_CONTEXT_DIR`, or mount it in a Python hub with `register_jira_tools(app)`: [PARENT_MCP_GUIDE.md](PARENT_MCP_GUIDE.md). Each value: env > this repo's `.env` > the hub's `jira` block (fallback); `jira_check_connection` prints the source of each. batonworks specifics: [README.md](../README.md#running-under-batonworks).
 
 ## 6. Debugging
 
