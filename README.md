@@ -40,7 +40,7 @@ With batonworks cloned as a sibling (`../batonworks` next to this repo), registe
 - The hub launches `server.py` with its own interpreter (`../batonworks/.venv/Scripts/python.exe`, macOS/Linux `../batonworks/.venv/bin/python`), `cwd` this repo. Dependencies come from `uv sync` in `batonworks`, not `pip install` here.
 - Required settings for the desktop app's Config tab: `jira.base_url`, `jira.email`, `jira.api_token`, declared in this repo's `hub-requirements.json`.
 - Credentials go in the `jira` block (`base_url`, `email`, `api_token`, `ai_context_key`, `max_asset_size_mb`) of `../batonworks/config/private/mcps/mcp-jira-sync.json`, passed as `CENTRAL_CONFIG_PATH` (relative to this repo). Each value comes from process env, then that `jira` block, then this repo's `.env` as the fallback, so a value left empty in the hub file (e.g. `ai_context_key`) is taken from `.env` and the CLI and the hub share the same key. `jira_check_connection` shows where each value came from (`env` / `hub` / `local` / `unset`).
-- Tools are exposed as `jira__<tool>` (e.g. `jira__sync_ticket`). The hub does not forward `jira_instructions()`; agents get the hub contract `../batonworks/contracts/mcp-jira-sync.md` instead.
+- Tools are exposed as `jira__<tool>` (e.g. `jira__sync_ticket`). The hub does not forward `jira_instructions()`; agents get the hub contract `../batonworks/contracts/mcp-jira-sync/` (`rules.md`, `skills.md`) instead.
 
 ## Documentation
 

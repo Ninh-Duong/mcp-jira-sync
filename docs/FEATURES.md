@@ -86,7 +86,7 @@ Non-goals: no multi-account switching inside the MCP server, no keychain storage
 
 Rules: stdio transport; sends `jira_instructions()` on connect; 5 tools with annotations ([AGENTS.md §4](../AGENTS.md#4-mcp-tools-reference)); importing `server` has no side effects besides logger setup; nothing is written to stdout except JSON-RPC. Works with mcp 1.x (`FastMCP`) and 2.x (`MCPServer`).
 
-Non-goals: no HTTP/SSE transport, no MCP resources or prompts. The `/batonworks mcp-jira-sync <task>` command is the hub's prompt (it loads the hub's `contracts/mcp-jira-sync.md`), so this server needs none.
+Non-goals: no HTTP/SSE transport, no MCP resources or prompts. The `/batonworks mcp-jira-sync <task>` command is the hub's prompt (it loads the hub's `contracts/mcp-jira-sync/` (`rules.md`, `skills.md`)), so this server needs none.
 
 ## F6. Pre-flight environment check
 
