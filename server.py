@@ -26,6 +26,7 @@ from core.jira_client import JiraClient
 from core.sync_service import IMAGE_MIME_TYPES, SyncService, extract_issue_key, read_attachment, read_synced_file
 from core.indexer import list_indexed_tickets
 from core.vault import NoAccessError, unlock
+from baton import enveloped, register_baton_tools
 
 server_logger = get_logger("mcp_server")
 
@@ -188,31 +189,32 @@ def register_jira_tools(app, prefix: str = "") -> None:
     from mcp.types import ToolAnnotations
 
     app.add_tool(
-        jira_sync_ticket,
+        enveloped(jira_sync_ticket),
         name=f"{prefix}jira_sync_ticket",
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True),
     )
     # Reads hit Jira for the access check (/myself, at most once a minute per account), hence openWorldHint=True
     app.add_tool(
-        jira_read_ticket,
+        enveloped(jira_read_ticket),
         name=f"{prefix}jira_read_ticket",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     )
     app.add_tool(
-        jira_read_asset,
+        enveloped(jira_read_asset),
         name=f"{prefix}jira_read_asset",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     )
     app.add_tool(
-        jira_list_synced,
+        enveloped(jira_list_synced),
         name=f"{prefix}jira_list_synced",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     )
     app.add_tool(
-        jira_check_connection,
+        enveloped(jira_check_connection),
         name=f"{prefix}jira_check_connection",
         annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True),
     )
+    register_baton_tools(app, prefix, lambda: load_config(), lambda config: JiraClient(config))
 
 
 def create_server():

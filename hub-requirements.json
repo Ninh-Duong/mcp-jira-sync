@@ -2,6 +2,7 @@
   "version": 1,
   "groups": [
     {
+      "id": "jira_account",
       "label": "Jira",
       "anyOf": [
         ["jira.base_url", "jira.email", "jira.api_token"]

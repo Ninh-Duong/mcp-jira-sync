@@ -43,6 +43,7 @@ If a task needs real data in a tracked file, stop and tell the user why it can't
 | Path | Responsibility |
 |---|---|
 | `server.py` | MCP layer only: `jira_instructions(prefix)`, the 5 tool functions, `register_jira_tools(app, prefix)`, `create_server()`, `main()` |
+| `baton.py` | MCP layer for batonworks ([F11](docs/FEATURES.md#f11-batonworks-child-protocol)): the manifest `TOOLS`, `enveloped` (the result envelope), `baton_describe` / `baton_health` / `baton_fetch` |
 | `cli.py` | Interactive terminal only: login flow, permission audit, menu. The only place `input()`/`print()` are allowed |
 | `core/config.py` | Paths (`BASE_DIR`, `AI_CONTEXT_DIR`, `TICKETS_DIR`, `CATALOG_FILE`), `JiraConfig` (incl. `ai_context_key`), `load_config()` (priority env > `.env` > central JSON), `save_config()` (writes a new key only when none exists), permission/scope constants |
 | `core/vault.py` | Encryption at rest (Fernet): `unlock(config)` (the access gate: key + live Jira login), `write_encrypted`, `read_encrypted`, `NoAccessError`, `ENC_SUFFIX`. The only module that uses the cipher |
@@ -100,7 +101,7 @@ Changing the `.ai-context/` layout, the encryption format, or `ticket.md` frontm
 
 ## 4. MCP tools reference
 
-Registered by `register_jira_tools(app, prefix="")`; names below are with an empty prefix. Every tool returns **text** that starts with `✅` on success or `❌` on failure (failures are not raised; see [docs/BACKLOG.md](docs/BACKLOG.md) about `isError`), except a successful `jira_read_asset`, which returns an image block or embedded attachment resource. A refusal by the access gate starts with `❌ No access:` (or `No access:` inside a sync error). The gate reuses a successful Jira login check for 60 s per account (F7).
+Registered by `register_jira_tools(app, prefix="")`; names below are with an empty prefix. Every tool returns **text** that starts with `✅` on success or `❌` on failure, plus the batonworks envelope in `structuredContent`; a `❌` reply also sets `isError` and `error.kind` ([F11](docs/FEATURES.md#f11-batonworks-child-protocol)). The exception is a successful `jira_read_asset`, which returns an image block or embedded attachment resource. A refusal by the access gate starts with `❌ No access:` (or `No access:` inside a sync error). The gate reuses a successful Jira login check for 60 s per account (F7).
 
 | Tool | Args | Returns | Annotations |
 |---|---|---|---|
@@ -109,6 +110,8 @@ Registered by `register_jira_tools(app, prefix="")`; names below are with an emp
 | `jira_read_asset` | `issue_key: str`, `filename: str` (as in `ticket.md`, `assets/` prefix optional) | An image block for cached images, or a binary embedded resource with original filename and MIME for other cached attachments | readOnly true, openWorld true (gate) |
 | `jira_list_synced` | none | One line per synced ticket: key, summary, status, assignee, `synced_at` | readOnly true, openWorld true (gate) |
 | `jira_check_connection` | none | Base URL, user display name / email, and `Config source: base_url=…, email=…, api_token=…, ai_context_key=…` (`env`/`hub`/`local`/`unset`), or a configuration hint | readOnly true, openWorld true |
+
+`baton_describe`, `baton_health` (`check`) and `baton_fetch` (`ref`, `cursor`) are for batonworks only (F11); batonworks hides them from agents. When a tool changes, update `TOOLS` in `baton.py` too.
 
 **Server instructions**: `create_server()` sends `jira_instructions()` on connect. On a direct connection it is the only guidance an agent in another repository gets (it never sees this file). batonworks does not forward it: it serves its own contract, `../batonworks/contracts/mcp-jira-sync/` (`rules.md`, `skills.md`). Keep both in sync with this table.
 

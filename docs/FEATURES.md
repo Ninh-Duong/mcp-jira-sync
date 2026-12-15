@@ -84,7 +84,7 @@ Non-goals: no multi-account switching inside the MCP server, no keychain storage
 | Entry points | `python server.py` · CLI menu `[4]` · `mcp-jira-sync` script · `register_jira_tools(app, prefix)` |
 | Tests | `TestContracts.test_tools_mount_with_prefix` |
 
-Rules: stdio transport; sends `jira_instructions()` on connect; 5 tools with annotations ([AGENTS.md §4](../AGENTS.md#4-mcp-tools-reference)); importing `server` has no side effects besides logger setup; nothing is written to stdout except JSON-RPC. Works with mcp 1.x (`FastMCP`) and 2.x (`MCPServer`).
+Rules: stdio transport; sends `jira_instructions()` on connect; 5 tools with annotations, plus the 3 batonworks tools of F11 ([AGENTS.md §4](../AGENTS.md#4-mcp-tools-reference)); importing `server` has no side effects besides logger setup; nothing is written to stdout except JSON-RPC. Works with mcp 1.x (`FastMCP`) and 2.x (`MCPServer`).
 
 Non-goals: no HTTP/SSE transport, no MCP resources or prompts. The `/batonworks mcp-jira-sync <task>` command is the hub's prompt (it loads the hub's `contracts/mcp-jira-sync/` (`rules.md`, `skills.md`)), so this server needs none.
 
@@ -157,3 +157,20 @@ Rules:
 4. `JiraClient` resolves the `cloudId` (`/_edge/tenant_info`) once per process and site; a failed lookup is tried again on the next construction.
 
 Non-goals: no content hashing of images (Jira gives a new attachment id for a new upload), no background or scheduled refresh, no `synced_at` update on an unchanged check.
+
+## F11. Batonworks child protocol
+
+| | |
+|---|---|
+| Entry points | `baton.py`: `register_baton_tools` (called by `register_jira_tools`), `enveloped`, `TOOLS` |
+| Tests | `TestBatonProtocol` |
+
+Purpose: batonworks connects this server with no Hub code of its own ([Batonworks Child Protocol v1](../../batonworks/docs/child-protocol.md)).
+
+Rules:
+1. `baton_describe` returns the manifest `TOOLS`: what each tool means (kind, capability, entities, scope, evidence, cache). `jira_read_ticket` declares `cache.sync_tool: jira_sync_ticket`, so the Hub syncs a ticket that is not cached yet and reads it again.
+2. `baton_health` (`check`: `config` or `connection`) returns the source of the `jira_account` group (base URL, email, API token: `unset` when any is unset, else the token's source), which matches the `id` in `hub-requirements.json`; `connection` also logs in to Jira (`upstream`: `ok`, `no_access` on 401/403, `unreachable`). Names only, never values.
+3. `baton_fetch` answers `not_found`: this server keeps no result pages.
+4. Every tool's reply keeps its text and gains `structuredContent` `{"schema": "batonworks.result/v1", "status": "ok"}`; a `❌` reply is `status: "error"` with `error.kind` (`no_access`, `not_configured`, `cache_missing` for a ticket that is not synced, `not_found`, `invalid_input`, else `upstream`) and `isError: true`. No tool declares an `outputSchema`.
+
+Non-goals: no result paging; the three tools return no ticket data. A new, renamed or re-kinded tool updates `TOOLS` in the same change; batonworks checks it with `uv run python scripts/check_child.py mcp-jira-sync`.

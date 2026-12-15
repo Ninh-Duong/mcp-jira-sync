@@ -904,6 +904,7 @@ class TestContracts(unittest.TestCase):
         tools = {t.name: t for t in asyncio.run(app.list_tools())}
         self.assertEqual(set(tools), {
             "x_jira_sync_ticket", "x_jira_read_ticket", "x_jira_read_asset", "x_jira_list_synced", "x_jira_check_connection",
+            "x_baton_describe", "x_baton_health", "x_baton_fetch",
         })
         hints = {name: t.annotations.model_dump(by_alias=True) for name, t in tools.items()}  # camelCase in mcp 1.x and 2.x
         self.assertFalse(hints["x_jira_sync_ticket"]["readOnlyHint"])
@@ -924,6 +925,71 @@ class TestContracts(unittest.TestCase):
             self.assertIn(name, instructions)
         # read the cache first; sync only when needed
         self.assertLess(instructions.index("x_jira_read_ticket"), instructions.index("x_jira_sync_ticket"))
+
+
+class TestBatonProtocol(_TempAiContext):
+    """The batonworks child protocol (baton.py): the manifest, the health report, fetch, and the envelope on every tool."""
+
+    def setUp(self):
+        super().setUp()
+        self.config.sources = {"base_url": "hub", "email": "hub", "api_token": "hub", "ai_context_key": "local"}
+        patch("server.load_config", return_value=self.config).start()
+
+    def _result(self, tool, **args) -> dict:
+        import server
+
+        try:
+            from mcp.server import MCPServer
+        except ImportError:
+            from mcp.server.fastmcp import FastMCP as MCPServer
+        app = MCPServer("parent")
+        server.register_jira_tools(app, prefix="x_")
+        self.tools = {t.name: t for t in asyncio.run(app.list_tools())}
+        return asyncio.run(app.call_tool(f"x_{tool}", args)).model_dump(by_alias=True)
+
+    def test_the_manifest_describes_every_tool_and_agrees_with_the_annotations(self):
+        import baton
+
+        result = self._result("baton_describe")
+        self.assertEqual(result["structuredContent"], baton.manifest("x_"))
+        for name, meaning in baton.TOOLS.items():
+            hints = self.tools[f"x_{name}"].annotations.model_dump(by_alias=True)
+            self.assertEqual(hints["readOnlyHint"], meaning["kind"] not in ("cache_sync", "write"), name)
+            self.assertIsNone(self.tools[f"x_{name}"].model_dump(by_alias=True).get("outputSchema"), name)
+
+    def test_every_tool_returns_the_envelope_and_failures_carry_their_kind(self):
+        missing = self._result("jira_read_ticket", issue_key="DEMO-404")
+        self.assertTrue(missing["isError"])
+        self.assertEqual(missing["structuredContent"]["error"]["kind"], "cache_missing", "the Hub syncs, then reads again")
+        self.assertTrue(missing["content"][0]["text"].startswith("❌"), "the text reply is unchanged")
+        connected = self._result("jira_check_connection")
+        self.assertEqual(connected["structuredContent"], {"schema": "batonworks.result/v1", "status": "ok"})
+        self.assertFalse(connected["isError"])
+        fetched = self._result("baton_fetch", ref="r-1", cursor="c2")
+        self.assertEqual([fetched["isError"], fetched["structuredContent"]["error"]["kind"]], [True, "not_found"])
+
+    def test_health_reports_the_account_source_and_on_request_the_login(self):
+        report = self._result("baton_health", check="config")["structuredContent"]
+        self.assertEqual(report, {"schema": "batonworks.health/v1", "status": "ok", "groups": {"jira_account": "hub"}, "upstream": "skipped"})
+        self.verify.assert_not_called()
+        self.assertEqual(self._result("baton_health", check="connection")["structuredContent"]["upstream"], "ok")
+        self.verify.side_effect = JiraApiError(401, "Unauthorized")
+        refused = self._result("baton_health", check="connection")["structuredContent"]
+        self.assertEqual([refused["status"], refused["upstream"]], ["unreachable", "no_access"])
+        self.config.sources["api_token"] = "unset"
+        unset = self._result("baton_health", check="connection")["structuredContent"]
+        self.assertEqual([unset["status"], unset["groups"]["jira_account"], unset["upstream"]], ["not_configured", "unset", "skipped"])
+        self.assertEqual(self.tools["x_baton_health"].model_dump(by_alias=True)["inputSchema"]["properties"]["check"]["enum"], ["config", "connection"])
+
+    def test_error_kinds_and_the_requirements_group_id(self):
+        import baton
+
+        self.assertEqual(baton.error_kind("❌ No access: run python cli.py"), "no_access")
+        self.assertEqual(baton.error_kind("❌ Jira credentials are not configured yet."), "not_configured")
+        self.assertEqual(baton.error_kind("❌ Jira connection error: timeout"), "upstream")
+        root = Path(__file__).resolve().parents[1]
+        groups = json.loads((root / "hub-requirements.json").read_text(encoding="utf-8"))["groups"]
+        self.assertEqual([group.get("id") for group in groups], ["jira_account"], "the Hub matches health groups by this id")
 
 
 class TestPublicRepoHygiene(unittest.TestCase):
