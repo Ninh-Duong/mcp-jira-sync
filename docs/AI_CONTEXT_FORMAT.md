@@ -77,11 +77,13 @@ assets_count: 1
 
 ### 3.2 Body (section order is fixed)
 
-1. `# [<KEY>] <summary>`, then a blockquote with Source link, Type / Status / Priority, Assignee / Reporter, Last Updated, and a link to `history.md`.
+1. `# [<KEY>] <summary>`, then a blockquote with Source link, Type / Status / Priority, Assignee / Reporter, Last Updated, a link to `history.md`, `Fix versions | Affects versions | Components | Due | Resolution | Sprint` (`none` when empty), and `Synced` with the sync time: link and sibling statuses are as of that time.
 2. `## 1. Description & Requirements`: the description converted from ADF ([core/adf_parser.py](../core/adf_parser.py)); `*No description provided.*` when empty.
 3. An attachment totals line precedes `## 2. Visual Assets & Screenshots`. Each image has a heading and original filename, MIME, size and status; cached images have an assets/<filename> image link. Missing/failed images remain visible without a read link.
 4. `## 3. Other Attachments & Documents`: **only when present**. Each file includes original filename, MIME, size and status. Cached files link to assets/<filename>; unavailable files have no local read link. Read with jira_read_asset; non-images return embedded resources rather than extracted document text.
-5. `## 4. Related Issues & Dependencies`: parent, subtasks (with status), issue links (inward/outward wording from Jira), or `*No related dependencies recorded.*`.
+5. `## 4. Related Issues & Dependencies`: parent, subtasks (with status), issue links (inward/outward wording from Jira, with the linked issue's status), or `*No related dependencies recorded.*`; with a parent, `Other issues of the parent` lists the parent's other issues with their status (one `GET /rest/api/3/search/jql`, at most `MAX_SIBLINGS`, then `*More issues of the parent are not shown.*` when Jira has more), `*none*`, or `*unavailable ...*` when the search fails or is not allowed; a failed search makes the next sync a full one (`parent_search_ok: false` in the catalog).
+6. `## 5. Comments`: newest first, each `### 💬 <created> — **<author>**` and its text converted from ADF (at most `MAX_COMMENTS`, each clipped at `MAX_COMMENT_CHARS`; older ones are counted). When the issue read returned fewer comments than its `total`, the newest page is read again (`GET /rest/api/3/issue/{key}/comment?orderBy=-created`). `*No comments.*` when there are none; `*Comments unavailable ...*` when Jira returned no comment field (a missing permission).
+7. `## 6. Other Fields`: the standard `Environment` (when set), then every non-empty `customfield_*` as `- **<display name>**: <text>` (names from `expand=names`; rich text, options, users and versions as text, an object without a readable name as compact JSON, clipped at `MAX_FIELD_CHARS`); `Sprint` (in the header) and `Rank` are left out; `*No other field has a value.*` when none.
 
 Images embedded in the description (`media` nodes whose `alt` ends in an image extension) also link to `assets/<alt>`.
 
@@ -99,7 +101,7 @@ Images embedded in the description (`media` nodes whose `alt` ends in an image e
 
 - Source: `changelog.histories` from `GET /issue/{key}?expand=changelog` (Jira returns at most about 100 entries this way; see [BACKLOG.md](BACKLOG.md)).
 - Sorted by `created`, newest first. Empty values render as `(empty)`.
-- Description edits (field `description` or `mô tả`) show only `Description updated.`, with no diff.
+- Description edits (field `description` or `mô tả`) show `Description updated:` and a fenced `diff` block of the changed lines (`-` before, `+` after, unchanged lines left out, at most `MAX_DIFF_LINES`), or `Description updated.` when nothing differs.
 - No histories: `*No changelog entries recorded.*`
 
 ## 5. `catalog.json.enc`
@@ -116,7 +118,7 @@ Images embedded in the description (`media` nodes whose `alt` ends in an image e
       "ticket_path": "tickets/<KEY>/ticket.md.enc", "history_path": "tickets/<KEY>/history.md.enc",
       "labels": [],
       "assets": { "<cached filename>": { "id": "<Jira attachment id>", "size": 1234 } },
-      "attachment_schema": 1, "attachments_count": 1, "attachments_complete": true,
+      "attachment_schema": 1, "attachments_count": 1, "attachments_complete": true, "format_version": 2, "parent_search_ok": true,
       "attachments": [{"id": "<Jira attachment id>", "filename": "AC1-criteria.pdf", "original_filename": "AC1-criteria.pdf", "mime": "application/pdf", "size": 1234, "status": "cached"}]
     }
   }
@@ -142,6 +144,7 @@ The current attachment manifest is authoritative: catalog entries add attachment
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | **Format 2** (`format_version` in the catalog, `FORMAT_VERSION` in code): comments, fix versions, components, sprint, custom fields, linked issues' status, the parent's other issues, and a diff of each description edit. A cache in an older format makes `jira_read_ticket` answer `❌ ... Call jira_sync_ticket first`; the next sync renders it again (the unchanged shortcut of F9 does not apply) and reuses unchanged attachments. Frontmatter keys are unchanged. |
 | 2026-11-23 | All-type attachment manifest (attachment_schema=1), original filenames and completeness. Non-image links now reference encrypted local files; unavailable files are explicit. Legacy caches are backfilled on ordinary sync; frontmatter keys and image count semantics remain unchanged. |
 | 2026-10-30 | Catalog entries gain `assets` (image file name → Jira attachment `id`, `size`), used to skip unchanged downloads. Additive: older entries without it still work. |
 | 2026-10-20 | Frontmatter values are JSON-quoted (valid YAML). Before, `key`/`status`/... were unquoted and `labels` was a Python repr (`['a', 'b']`). |

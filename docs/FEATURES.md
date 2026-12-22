@@ -158,6 +158,23 @@ Rules:
 
 Non-goals: no content hashing of images (Jira gives a new attachment id for a new upload), no background or scheduled refresh, no `synced_at` update on an unchanged check.
 
+## F12. Ticket review data (format 2)
+
+| | |
+|---|---|
+| Entry points | part of F1 and F8 |
+| Core | `ticket_details`, `field_text`, `_description_diff` ([core/sync_service.py](../core/sync_service.py)), `JiraClient.search_children` |
+| Tests | `TestTicketReviewData` |
+
+Purpose: a reviewer reads what decides the requirement, not only the first description. Comments often change a rule, a description edit changes acceptance criteria, and a linked or sibling issue may conflict with this one.
+
+Rules:
+1. A full sync writes the comments (newest first, the newest page read again when the issue read returned only part), fix and affects versions, components, due date, resolution, sprint, the environment and every non-empty custom field, the linked issues' status, the parent's other issues and a diff of each description edit, all bounded, with the sync time ([AI_CONTEXT_FORMAT.md](AI_CONTEXT_FORMAT.md) section 3.2 and 4). Missing data is said, never shown as empty: comments Jira did not return are `unavailable`, and a cut list says that more exist.
+2. The parent search is one bounded `GET /rest/api/3/search/jql`; only validated issue keys reach the query. A failure or a missing permission writes `unavailable`, the sync still succeeds, and the next sync is a full one.
+3. The catalog records `format_version`. A ticket cached in an older format is not up to date for F9, and `jira_read_ticket` asks for a sync (`cache_missing` for batonworks), which renders it again and reuses unchanged attachments.
+
+Non-goals: no comment threads or reactions, no search beyond the parent's issues, no writes to Jira.
+
 ## F11. Batonworks child protocol
 
 | | |

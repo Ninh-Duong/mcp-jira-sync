@@ -1,9 +1,10 @@
+import difflib
 import json
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from core.adf_parser import adf_to_markdown
 from core.attachments import ATTACHMENT_SCHEMA, IMAGE_MIME_TYPES, cache_complete, link_attachments, sync_attachments
@@ -20,6 +21,18 @@ FRONTMATTER_KEYS = (
     "key", "summary", "status", "type", "priority", "assignee", "reporter",
     "created", "updated", "url", "labels", "assets_count",
 )
+
+# The layout of ticket.md and history.md. A cache written in an older one is rendered again by the next sync, and a
+# read asks for that sync (docs/AI_CONTEXT_FORMAT.md section 7). 2: comments, fields, link status, siblings, diffs.
+FORMAT_VERSION = 2
+MAX_COMMENTS = 50  # newest first; older ones are counted, not shown
+MAX_COMMENT_CHARS = 4000
+MAX_FIELD_CHARS = 1000
+MAX_DIFF_LINES = 60  # changed lines shown per description edit
+MAX_SIBLINGS = 50
+# Custom fields left out of the Other Fields section: shown in the header (Sprint) or ordering noise (Rank)
+_HIDDEN_FIELDS = {"Sprint", "Rank"}
+_TEXT_KEYS = ("value", "name", "displayName", "title", "label", "key")
 
 
 @dataclass
@@ -102,6 +115,117 @@ def _attachment_details(record: Dict[str, Any]) -> str:
             f"size: {record.get('size', 'unknown')} bytes; status: {record.get('status', 'cached')}.")
 
 
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + f" ... ({len(text) - limit} more characters)"
+
+
+def field_text(value: Any) -> str:
+    """A Jira field value as short text: rich text (ADF), an option, a user, a version, a list of them, or a scalar.
+    A structure with no readable part is empty."""
+    if value is None or value in ("", "{}", "[]"):
+        return ""
+    if isinstance(value, dict):
+        if value.get("type") == "doc":
+            return adf_to_markdown(value).strip()
+        text = next((value[k] for k in _TEXT_KEYS if isinstance(value.get(k), str)), "")
+        if not text:  # an object with no readable name (an Assets object, an id): keep it as compact JSON
+            return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        child = value.get("child")
+        return f"{text} / {child['value']}" if isinstance(child, dict) and isinstance(child.get("value"), str) else text
+    if isinstance(value, list):
+        return ", ".join(t for t in (field_text(item) for item in value) if t)
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+def _comments_markdown(comments: Optional[List[Dict[str, Any]]], total: int) -> str:
+    """Newest first. None means Jira returned no comment field (a missing permission or a hidden field)."""
+    if comments is None:
+        return "*Comments unavailable: Jira did not return them (check the comment read permission).*"
+    if not comments:
+        return "*No comments.*"
+    newest = sorted(comments, key=lambda c: c.get("created", ""), reverse=True)[:MAX_COMMENTS]
+    lines = []
+    for comment in newest:
+        author = (comment.get("author") or {}).get("displayName", "Unknown")
+        body = _clip(adf_to_markdown(comment.get("body")).strip() or "*Empty comment.*", MAX_COMMENT_CHARS)
+        lines += [f"### 💬 {comment.get('created', 'N/A')} — **{author}**", body, ""]
+    if total > len(newest):
+        lines.append(f"*{total - len(newest)} older comments are not shown.*")
+    return "\n".join(lines).rstrip()
+
+
+def _comments(client: Any, key: str, comment_field: Any) -> Tuple[Optional[List[Dict[str, Any]]], int]:
+    """The comments to show and their total; the newest page is read again when the issue read returned only part."""
+    if not isinstance(comment_field, dict):
+        return None, 0
+    comments = [c for c in (comment_field.get("comments") or []) if isinstance(c, dict)]
+    total = comment_field.get("total") if isinstance(comment_field.get("total"), int) else len(comments)
+    if total > len(comments):
+        try:
+            comments = client.get_newest_comments(key, MAX_COMMENTS)
+        except (JiraApiError, ValueError) as e:
+            logger.warning(f"Newest comments of {key} unavailable: {e}")
+    return comments, max(total, len(comments))
+
+
+def _other_fields_markdown(fields: Dict[str, Any], names: Dict[str, str]) -> str:
+    """The standard Environment field, then every non-empty custom field by its display name."""
+    environment = field_text(fields.get("environment"))
+    lines = ["- **Environment**: " + _clip(environment, MAX_FIELD_CHARS).replace("\n", "\n  ")] if environment else []
+    for field_id in sorted(k for k in fields if k.startswith("customfield_")):
+        name = names.get(field_id, field_id)
+        text = field_text(fields[field_id])
+        if name in _HIDDEN_FIELDS or not text:
+            continue
+        lines.append(f"- **{name}**: " + _clip(text, MAX_FIELD_CHARS).replace("\n", "\n  "))
+    return "\n".join(lines) or "*No other field has a value.*"
+
+
+def _sprint(fields: Dict[str, Any], names: Dict[str, str]) -> str:
+    return next((field_text(fields[k]) for k, name in names.items() if name == "Sprint" and k in fields), "")
+
+
+def _description_diff(before: str, after: str) -> List[str]:
+    """The changed lines of one description edit, bounded."""
+    changed = [line for line in difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=0)
+               if not line.startswith(("---", "+++", "@@"))]
+    if len(changed) > MAX_DIFF_LINES:
+        changed = changed[:MAX_DIFF_LINES] + [f"... {len(changed) - MAX_DIFF_LINES} more changed lines"]
+    return changed
+
+
+def _parent_issues(client: Any, key: str, parent: Any) -> Tuple[Optional[List[Dict[str, Any]]], bool]:
+    """The other issues of the ticket's parent and whether more exist; ([], False) without a parent, (None, False)
+    when the search fails or is not allowed."""
+    parent_key = (parent or {}).get("key")
+    if not parent_key:
+        return [], False
+    try:
+        return client.search_children(parent_key, key, MAX_SIBLINGS)
+    except (JiraApiError, ValueError) as e:
+        logger.warning(f"Parent search for {key} unavailable: {e}")
+        return None, False
+
+
+def ticket_details(client: Any, key: str, issue_data: Dict[str, Any]) -> Dict[str, Any]:
+    """What a review needs besides the description (format 2): release fields, comments, custom fields, siblings."""
+    fields, names = issue_data.get("fields", {}), issue_data.get("names") or {}
+    comments, total = _comments(client, key, fields.get("comment"))
+    siblings, more = _parent_issues(client, key, fields.get("parent"))
+    return {
+        "header": " | ".join(f"**{label}**: {field_text(fields.get(name)) or 'none'}" for label, name in (
+            ("Fix versions", "fixVersions"), ("Affects versions", "versions"), ("Components", "components"),
+            ("Due", "duedate"), ("Resolution", "resolution"))) + f" | **Sprint**: {_sprint(fields, names) or 'none'}",
+        "synced_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "comments_md": _comments_markdown(comments, total),
+        "other_fields_md": _other_fields_markdown(fields, names),
+        "siblings": siblings,
+        "more_siblings": more,
+    }
+
+
 def _format_history_markdown(key: str, summary: str, histories: List[Dict[str, Any]]) -> str:
     """Renders chronological changelog into clean Markdown."""
     lines = [
@@ -130,7 +254,10 @@ def _format_history_markdown(key: str, summary: str, histories: List[Dict[str, A
             to_val = item.get("toString") or "(empty)"
 
             if field.lower() in ("description", "mô tả"):
-                lines.append(f"- **{field}**: Description updated.")
+                diff = _description_diff(item.get("fromString") or "", item.get("toString") or "")
+                lines.append(f"- **{field}**: Description updated" + (":" if diff else "."))
+                if diff:
+                    lines += ["  ```diff", *(f"  {line}" for line in diff), "  ```"]
             else:
                 lines.append(f"- **{field}**: `{from_val}` ➔ `{to_val}`")
         lines.append("")
@@ -144,6 +271,7 @@ def _format_ticket_markdown(
     images: List[Dict[str, Any]],
     other_files: List[Dict[str, Any]],
     relations: Dict[str, Any],
+    details: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders primary ticket.md containing YAML frontmatter and structured sections."""
     # Build YAML frontmatter for machine reading
@@ -165,6 +293,8 @@ def _format_ticket_markdown(
         f"> **Assignee**: {meta['assignee']} | **Reporter**: {meta['reporter']}  ",
         f"> **Last Updated**: {meta['updated']}  ",
         "> **Changelog**: Detailed history available at [history.md](history.md)  ",
+        *([f"> {details['header']}  ", f"> **Synced**: {details['synced_at']} (link and sibling statuses are as of this time)  "]
+          if details else []),
         "",
         "## 1. Description & Requirements",
         desc_md,
@@ -217,16 +347,34 @@ def _format_ticket_markdown(
             l_type = link.get("type", {}).get("name", "Relates")
             inward = link.get("inwardIssue")
             outward = link.get("outwardIssue")
-            if inward:
-                body.append(f"  - *{link.get('type', {}).get('inward', l_type)}*: [{inward.get('key')}] {inward.get('fields', {}).get('summary')}")
-            if outward:
-                body.append(f"  - *{link.get('type', {}).get('outward', l_type)}*: [{outward.get('key')}] {outward.get('fields', {}).get('summary')}")
+            for issue, wording in ((inward, link.get("type", {}).get("inward", l_type)), (outward, link.get("type", {}).get("outward", l_type))):
+                if issue:
+                    status = ((issue.get("fields") or {}).get("status") or {}).get("name", "N/A")
+                    body.append(f"  - *{wording}*: [{issue.get('key')}] `{status}` - {(issue.get('fields') or {}).get('summary')}")
 
     if not parent and not subtasks and not links:
         body.append("*No related dependencies recorded.*")
+    if details is not None and parent:
+        body.extend(_siblings_lines(details.get("siblings"), details.get("more_siblings", False)))
 
+    if details is not None:
+        body += ["", "## 5. Comments", details["comments_md"], "", "## 6. Other Fields", details["other_fields_md"]]
     body.append("")
     return "\n".join(frontmatter + body)
+
+
+def _siblings_lines(siblings: Optional[List[Dict[str, Any]]], more: bool) -> List[str]:
+    if siblings is None:
+        return ["- **Other issues of the parent**: *unavailable (the Jira search failed or is not allowed)*"]
+    if not siblings:
+        return ["- **Other issues of the parent**: *none*"]
+    lines = ["- **Other issues of the parent**:"]
+    for issue in siblings:
+        fields = issue.get("fields") or {}
+        lines.append(f"  - [{issue.get('key')}] `{(fields.get('status') or {}).get('name', 'N/A')}` - {fields.get('summary')}")
+    if more:
+        lines.append("  - *More issues of the parent are not shown.*")
+    return lines
 
 
 class SyncService:
@@ -241,6 +389,8 @@ class SyncService:
     ) -> Optional[SyncResult]:
         """The cached result when the ticket is cached and Jira's `updated` (light `fields=updated` request) still matches."""
         cached_updated = cached.get("jira_updated_at")
+        if cached.get("format_version") != FORMAT_VERSION or cached.get("parent_search_ok") is False:
+            return None  # an older layout, or a parent search that failed last time: render it again
         if not (cached_updated and ticket_file.is_file() and history_file.is_file()
                 and cache_complete(cached, ticket_file.parent / "assets")):
             return None
@@ -345,12 +495,14 @@ class SyncService:
                 "links": fields.get("issuelinks", []),
             }
 
+            details = ticket_details(self.client, key, issue_data)
             ticket_md_content = _format_ticket_markdown(
                 meta=meta_dict,
                 desc_md=desc_md,
                 images=images,
                 other_files=other_files,
                 relations=relations,
+                details=details,
             )
 
             write_encrypted(ticket_file, ticket_md_content.encode("utf-8"), fernet)
@@ -388,6 +540,8 @@ class SyncService:
                 "attachments": records,
                 "attachments_count": len(records),
                 "attachments_complete": len(available) == len(records),
+                "format_version": FORMAT_VERSION,
+                "parent_search_ok": details["siblings"] is not None,
             }
             register_ticket(index_meta, fernet)
 

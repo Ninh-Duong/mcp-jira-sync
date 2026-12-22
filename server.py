@@ -23,8 +23,8 @@ if __name__ == "__main__":
 from utils.logger import setup_logging, get_logger
 from core.config import format_sources, load_config
 from core.jira_client import JiraClient
-from core.sync_service import IMAGE_MIME_TYPES, SyncService, extract_issue_key, read_attachment, read_synced_file
-from core.indexer import list_indexed_tickets
+from core.sync_service import FORMAT_VERSION, IMAGE_MIME_TYPES, SyncService, extract_issue_key, read_attachment, read_synced_file
+from core.indexer import get_indexed_ticket, list_indexed_tickets
 from core.vault import NoAccessError, unlock
 from baton import enveloped, register_baton_tools
 
@@ -36,7 +36,10 @@ def jira_instructions(prefix: str = "") -> str:
     return (
         "mcp-jira-sync: read Jira Cloud tickets (requirements, attachments, change history) so you can work from them.\n"
         f"- When the user gives a ticket (PROJ-123 or a /browse/ URL) to read or work on: call {prefix}jira_read_ticket(issue_key) "
-        "first. It returns the cached ticket.md (frontmatter, description, image list) and history.md (changelog, newest first).\n"
+        "first. It returns the cached ticket.md (frontmatter, description, fix versions, components, sprint, attachments, "
+        "related issues with their status and the parent's other issues, comments newest first, custom fields) and "
+        "history.md (changelog, newest first, with what each description edit changed). A later comment or description "
+        "edit can override the original requirement: say which version you rely on.\n"
         f"- Call {prefix}jira_sync_ticket(issue_key) only when the read says it is not synced yet, when the cached copy may be "
         "stale (the user says the ticket changed, or you need its current state), or when the user asks; then read it again. "
         "Sync includes all attachment types within the configured size limit and reports unavailable files. "
@@ -112,9 +115,12 @@ def jira_read_ticket(issue_key: str) -> str:
         fernet = unlock(load_config())
         ticket = read_synced_file(issue_key, "ticket.md", fernet).decode("utf-8")
         history = read_synced_file(issue_key, "history.md", fernet).decode("utf-8")
+        key = extract_issue_key(issue_key)
+        if (get_indexed_ticket(key, fernet) or {}).get("format_version") != FORMAT_VERSION:
+            return (f"❌ {key} was synced by an older version, without its comments, fields and related issues. "
+                    "Call jira_sync_ticket first, then read it again.")
     except (NoAccessError, ValueError, FileNotFoundError) as e:
         return f"❌ {e}"
-    key = extract_issue_key(issue_key)
     return (
         f"✅ {key}: ticket.md then history.md. Attachments 'assets/<file>' open with jira_read_asset('{key}', '<file>').\n\n"
         f"{ticket}\n\n---\n\n{history}"
