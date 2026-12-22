@@ -22,6 +22,8 @@ Defined in [core/config.py](../core/config.py) (`REQUIRED_PERMISSIONS`, `JIRA_GR
 | Scope | `read:attachment:jira` | downloading images |
 | Scope | `read:issue.changelog:jira` | `history.md` (not `read:audit-log:jira`) |
 
+The comments, fields and links come with the issue read. The parent's other issues come from one issue search (`GET /rest/api/3/search/jql`), which the classic `read:jira-work` scope covers; with granular scopes only, grant the matching read scope for issue search, or that list says `unavailable`.
+
 The CLI checks `BROWSE_PROJECTS` globally with `/mypermissions`. A `false` there is a warning only: a single project can still grant access, and a real 403 shows up at sync time.
 
 ## 3. Configuration sources and priority

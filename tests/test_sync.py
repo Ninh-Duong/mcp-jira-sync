@@ -461,6 +461,130 @@ def _image(name, att_id, size):
             "content": f"https://test.atlassian.net/att/{att_id}"}
 
 
+def _adf(text):
+    return {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+
+
+def _review_issue(updated="2026-09-21T09:00:00Z"):
+    """An invented ticket with everything a review reads besides the description (format 2)."""
+    return {
+        "key": "DEMO-7",
+        "names": {"customfield_10001": "Acceptance Criteria", "customfield_10002": "Market", "customfield_10020": "Sprint",
+                  "customfield_10003": "Rank", "customfield_10004": "Empty Field", "customfield_10005": "Affected Service"},
+        "fields": {
+            "summary": "Export report as CSV", "updated": updated, "attachment": [],
+            "description": _adf("Export every order."),
+            "fixVersions": [{"name": "2026.10"}], "components": [{"name": "Reports"}], "versions": [{"name": "2026.09"}],
+            "duedate": "2026-10-01", "resolution": None, "environment": _adf("Production, Region B only"),
+            "customfield_10005": [{"workspaceId": "w1", "objectId": "42"}],
+            "customfield_10001": _adf("Given an order, when exported, then one row per line."),
+            "customfield_10002": {"value": "Region A", "child": {"value": "Store 1"}},
+            "customfield_10020": [{"name": "Sprint 42", "state": "active"}],
+            "customfield_10003": "0|i00abc:", "customfield_10004": None,
+            "comment": {"total": 2, "comments": [
+                {"author": {"displayName": "Sam Morgan"}, "created": "2026-09-20T10:00:00Z", "body": _adf("Only paid orders.")},
+                {"author": {"displayName": "Alex Taylor"}, "created": "2026-09-19T10:00:00Z", "body": _adf("Export all orders.")},
+            ]},
+            "parent": {"key": "DEMO-1", "fields": {"summary": "Reporting epic"}},
+            "issuelinks": [{"type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "DEMO-3", "fields": {"summary": "Order totals", "status": {"name": "In Progress"}}}}],
+            "subtasks": [],
+        },
+        "changelog": {"histories": [{"created": "2026-09-20T11:00:00Z", "author": {"displayName": "Sam Morgan"},
+                                     "items": [{"field": "description", "fromString": "Export every order.\nKeep CSV.",
+                                                "toString": "Export paid orders.\nKeep CSV."}]}]},
+    }
+
+
+class TestTicketReviewData(_TempAiContext):
+    """Format 2: comments, release fields, custom fields, link status, the parent's other issues, description diffs."""
+
+    def setUp(self):
+        super().setUp()
+        self.get_issue = patch.object(JiraClient, "get_issue", return_value=_review_issue()).start()
+        self.search = patch.object(JiraClient, "search_children", return_value=([
+            {"key": "DEMO-8", "fields": {"summary": "Export as PDF", "status": {"name": "To Do"}}}], False)).start()
+        self.updated = patch.object(JiraClient, "get_issue_updated", return_value="2026-09-21T09:00:00Z").start()
+        patch("core.sync_service.load_config", return_value=self.config).start()
+        patch("server.load_config", return_value=self.config).start()
+
+    def ticket(self):
+        self.assertTrue(SyncService(self.config).sync("DEMO-7").success)
+        return (read_synced_file("DEMO-7", "ticket.md", self.fernet).decode("utf-8"),
+                read_synced_file("DEMO-7", "history.md", self.fernet).decode("utf-8"))
+
+    def test_the_ticket_has_comments_fields_links_and_the_parents_other_issues(self):
+        ticket, _ = self.ticket()
+        self.assertIn("> **Fix versions**: 2026.10 | **Affects versions**: 2026.09 | **Components**: Reports | **Due**: 2026-10-01 | "
+                      "**Resolution**: none | **Sprint**: Sprint 42", ticket)
+        self.assertIn("> **Synced**: ", ticket)
+        self.assertIn("*is blocked by*: [DEMO-3] `In Progress` - Order totals", ticket)
+        self.assertIn("[DEMO-8] `To Do` - Export as PDF", ticket)
+        self.search.assert_called_once_with("DEMO-1", "DEMO-7", 50)
+        comments = ticket[ticket.index("## 5. Comments"):ticket.index("## 6. Other Fields")]
+        self.assertLess(comments.index("Only paid orders."), comments.index("Export all orders."))  # newest first
+        self.assertIn("**Sam Morgan**", comments)
+        fields = ticket[ticket.index("## 6. Other Fields"):]
+        self.assertIn("- **Environment**: Production, Region B only", fields)
+        self.assertIn("- **Acceptance Criteria**: Given an order, when exported, then one row per line.", fields)
+        self.assertIn('- **Affected Service**: {"objectId":"42","workspaceId":"w1"}', fields)  # no readable name: compact JSON
+        self.assertIn("- **Market**: Region A / Store 1", fields)
+        for hidden in ("Sprint", "Rank", "Empty Field"):
+            self.assertNotIn(f"**{hidden}**", fields)
+
+    def test_the_history_shows_what_a_description_edit_changed(self):
+        _, history = self.ticket()
+        self.assertIn("- **description**: Description updated:", history)
+        self.assertIn("  -Export every order.", history)
+        self.assertIn("  +Export paid orders.", history)
+        self.assertNotIn("Keep CSV", history)  # unchanged lines are left out
+
+    def test_a_forbidden_parent_search_is_marked_unavailable_and_tried_again_next_sync(self):
+        self.search.side_effect = JiraApiError(403, "Jira search failed.")
+        ticket, _ = self.ticket()
+        self.assertIn("**Other issues of the parent**: *unavailable", ticket)
+        self.assertFalse(SyncService(self.config).sync("DEMO-7").unchanged)  # not up to date while the search failed
+
+    def test_more_issues_of_the_parent_are_flagged(self):
+        self.search.return_value = (self.search.return_value[0], True)
+        ticket, _ = self.ticket()
+        self.assertIn("*More issues of the parent are not shown.*", ticket)
+
+    def test_missing_newest_comments_are_read_again_and_a_missing_field_is_unavailable(self):
+        issue = _review_issue()
+        issue["fields"]["comment"] = {"total": 3, "comments": issue["fields"]["comment"]["comments"]}
+        self.get_issue.return_value = issue
+        newest = {"author": {"displayName": "Sam Morgan"}, "created": "2026-09-21T08:00:00Z", "body": _adf("Paid orders, CSV and PDF.")}
+        fetch = patch.object(JiraClient, "get_newest_comments", return_value=[newest]).start()
+        ticket, _ = self.ticket()
+        fetch.assert_called_once_with("DEMO-7", 50)
+        self.assertIn("Paid orders, CSV and PDF.", ticket)
+        self.assertIn("*2 older comments are not shown.*", ticket)
+        del issue["fields"]["comment"]
+        self.assertTrue(SyncService(self.config).sync("DEMO-7", force=True).success)
+        ticket = read_synced_file("DEMO-7", "ticket.md", self.fernet).decode("utf-8")
+        self.assertIn("*Comments unavailable: Jira did not return them", ticket)
+
+    def test_an_older_format_asks_for_a_sync_that_renders_it_once_again(self):
+        self.get_issue.return_value["fields"]["attachment"] = [_image("ui.png", "9", 6)]
+        download = patch.object(JiraClient, "download_attachment", return_value=b"PIXELS").start()
+        self.ticket()
+        entry = get_indexed_ticket("DEMO-7", self.fernet)
+        entry["format_version"] = 1
+        from core.indexer import register_ticket
+        register_ticket(entry, self.fernet)
+        (block,) = self._call("jira_read_ticket", issue_key="DEMO-7")
+        self.assertTrue(block.text.startswith("❌"), block.text)
+        self.assertIn("jira_sync_ticket first", block.text)
+        result = SyncService(self.config).sync("DEMO-7")
+        self.assertTrue(result.success and not result.unchanged)  # rendered again, though Jira's `updated` is unchanged
+        self.assertEqual(self.get_issue.call_count, 2)
+        self.assertEqual(download.call_count, 1)  # the unchanged attachment is reused, not downloaded again
+        (block,) = self._call("jira_read_ticket", issue_key="DEMO-7")
+        self.assertTrue(block.text.startswith("✅ DEMO-7"), block.text)
+        self.assertTrue(SyncService(self.config).sync("DEMO-7").unchanged)  # current format: the shortcut applies again
+
+
 class TestSyncSkipWhenUnchanged(_TempAiContext):
     """jira_sync_ticket on a cached ticket asks Jira only for `updated`; force=true always refetches (F9)."""
 

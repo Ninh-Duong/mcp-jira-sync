@@ -1,4 +1,5 @@
 import base64
+import re
 from typing import Any, Dict, List, Optional, Tuple
 import httpx
 
@@ -9,6 +10,8 @@ logger = get_logger("jira_client")
 
 # cloudId per site, resolved once per process (tenant_info is the same for every account on a site)
 _CLOUD_IDS: Dict[str, str] = {}
+# An issue key as Jira writes it; only such keys reach a JQL query
+_ISSUE_KEY = re.compile(r"[A-Z][A-Z0-9_]*-[0-9]+")
 
 
 class JiraApiError(Exception):
@@ -205,6 +208,40 @@ class JiraClient:
         else:
             logger.error(f"Error fetching issue {key}: {last_status} - {last_error}")
             raise JiraApiError(last_status, f"Jira API error: {last_error}")
+
+    def search_children(self, parent_key: str, exclude_key: str, limit: int) -> Tuple[List[Dict[str, Any]], bool]:
+        """The other issues of `parent_key` (an epic's issues, a story's sub-tasks), summary and status only, and whether
+        more exist: one `GET /rest/api/3/search/jql`. Both keys are validated, so no free text reaches the query.
+        Raises JiraApiError."""
+        if not (_ISSUE_KEY.fullmatch(parent_key) and _ISSUE_KEY.fullmatch(exclude_key)):
+            raise JiraApiError(400, "Invalid issue key for a parent search.")
+        params = {"jql": f"parent = {parent_key} AND key != {exclude_key} ORDER BY key", "fields": "summary,status",
+                  "maxResults": str(limit)}
+        try:
+            with httpx.Client(timeout=25.0) as client:
+                res = client.get(f"{self.api_url}/rest/api/3/search/jql", headers=self._auth_header, params=params)
+        except httpx.RequestError as e:
+            raise JiraApiError(503, "Jira search is unreachable.") from e
+        if res.status_code != 200:
+            raise JiraApiError(res.status_code, "Jira search failed.")
+        body = res.json()
+        issues = [issue for issue in (body.get("issues") or []) if isinstance(issue, dict)]
+        return issues, bool(body.get("nextPageToken")) or body.get("isLast") is False
+
+    def get_newest_comments(self, issue_key: str, limit: int) -> List[Dict[str, Any]]:
+        """The issue's newest comments, newest first: one `GET /rest/api/3/issue/{key}/comment?orderBy=-created`, used
+        when the issue read returned only part of them. Raises JiraApiError."""
+        if not _ISSUE_KEY.fullmatch(issue_key):
+            raise JiraApiError(400, "Invalid issue key for a comment read.")
+        params = {"orderBy": "-created", "maxResults": str(limit)}
+        try:
+            with httpx.Client(timeout=25.0) as client:
+                res = client.get(f"{self.api_url}/rest/api/3/issue/{issue_key}/comment", headers=self._auth_header, params=params)
+        except httpx.RequestError as e:
+            raise JiraApiError(503, "Jira comments are unreachable.") from e
+        if res.status_code != 200:
+            raise JiraApiError(res.status_code, "Jira comment read failed.")
+        return [comment for comment in (res.json().get("comments") or []) if isinstance(comment, dict)]
 
     def download_attachment(self, content_url: str, name: str) -> Optional[bytes]:
         """Downloads an attachment into memory (never to disk: the caller encrypts it) if it fits the size limit.
