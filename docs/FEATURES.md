@@ -168,9 +168,9 @@ Non-goals: no content hashing of images (Jira gives a new attachment id for a ne
 Purpose: batonworks connects this server with no Hub code of its own ([Batonworks Child Protocol v1](../../batonworks/docs/child-protocol.md)).
 
 Rules:
-1. `baton_describe` returns the manifest `TOOLS`: what each tool means (kind, capability, entities, scope, evidence, cache). `jira_read_ticket` declares `cache.sync_tool: jira_sync_ticket`, so the Hub syncs a ticket that is not cached yet and reads it again.
+1. `baton_describe` returns the manifest `TOOLS`: what each tool means (kind, access, capability, entities, scope, evidence, cache), under protocol `1.1`. `access` is the group the user switches on or off in batonworks: `sync` for `jira_sync_ticket`, `read` for every other tool. `jira_read_ticket` declares `cache.sync_tool: jira_sync_ticket`, so the Hub syncs a ticket that is not cached yet and reads it again.
 2. `baton_health` (`check`: `config` or `connection`) returns the source of the `jira_account` group (base URL, email, API token: `unset` when any is unset, else the token's source), which matches the `id` in `hub-requirements.json`; `connection` also logs in to Jira (`upstream`: `ok`, `no_access` on 401/403, `unreachable`). Names only, never values.
 3. `baton_fetch` answers `not_found`: this server keeps no result pages.
 4. Every tool's reply keeps its text and gains `structuredContent` `{"schema": "batonworks.result/v1", "status": "ok"}`; a `❌` reply is `status: "error"` with `error.kind` (`no_access`, `not_configured`, `cache_missing` for a ticket that is not synced, `not_found`, `invalid_input`, else `upstream`) and `isError: true`. No tool declares an `outputSchema`.
 
-Non-goals: no result paging; the three tools return no ticket data. A new, renamed or re-kinded tool updates `TOOLS` in the same change; batonworks checks it with `uv run python scripts/check_child.py mcp-jira-sync`.
+Non-goals: no result paging; the three tools return no ticket data. A new or renamed tool, or one whose kind or access changes, updates `TOOLS` in the same change; batonworks checks it with `uv run python scripts/check_child.py mcp-jira-sync`.
