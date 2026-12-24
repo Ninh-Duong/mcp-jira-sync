@@ -3,7 +3,7 @@
 `baton_describe` returns the manifest (what each tool means), `baton_health` the settings and connection report,
 `baton_fetch` the next page of a cut result. `enveloped` turns a tool's ✅/❌ text into a `CallToolResult` whose
 `structuredContent` is the `batonworks.result/v1` envelope; the text is unchanged. When a tool is added, renamed or
-changes kind, update TOOLS in the same change (batonworks checks it with scripts/check_child.py).
+changes kind or access, update TOOLS in the same change (batonworks checks it with scripts/check_child.py).
 """
 import functools
 import inspect
@@ -14,18 +14,21 @@ from mcp.types import CallToolResult
 
 RESULT = "batonworks.result/v1"
 
-# What each tool means to the Hub: kind, capability, entities, scope, evidence, cache and writes.
+# What each tool means to the Hub: kind, access, capability, entities, scope, evidence, cache and writes.
 TOOLS: Dict[str, Dict[str, Any]] = {
     "jira_check_connection": {
         "kind": "check",
+        "access": "read",
         "capability": "tickets.check"
     },
     "jira_list_synced": {
         "kind": "list",
+        "access": "read",
         "capability": "tickets.list_synced"
     },
     "jira_sync_ticket": {
         "kind": "cache_sync",
+        "access": "sync",
         "capability": "tickets.sync",
         "writes": "local_cache",
         "entities": {
@@ -39,6 +42,7 @@ TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "jira_read_ticket": {
         "kind": "read",
+        "access": "read",
         "capability": "tickets.read",
         "evidence": [
             "ticket"
@@ -58,6 +62,7 @@ TOOLS: Dict[str, Dict[str, Any]] = {
     },
     "jira_read_asset": {
         "kind": "read",
+        "access": "read",
         "capability": "tickets.read_asset",
         "evidence": [
             "asset"
@@ -117,7 +122,7 @@ def enveloped(tool: Callable) -> Callable:
 
 def manifest(prefix: str = "") -> Dict[str, Any]:
     tools = {f"{prefix}{name}": meaning for name, meaning in TOOLS.items()}
-    return {"schema": "batonworks.describe/v1", "protocol": "1.0", "domain": "tickets", "tools": tools}
+    return {"schema": "batonworks.describe/v1", "protocol": "1.1", "domain": "tickets", "tools": tools}
 
 
 def account_source(sources: Dict[str, str]) -> str:

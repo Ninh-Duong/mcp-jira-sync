@@ -1081,6 +1081,13 @@ class TestBatonProtocol(_TempAiContext):
             self.assertEqual(hints["readOnlyHint"], meaning["kind"] not in ("cache_sync", "write"), name)
             self.assertIsNone(self.tools[f"x_{name}"].model_dump(by_alias=True).get("outputSchema"), name)
 
+    def test_every_tool_declares_its_access_group(self):
+        import baton
+
+        self.assertEqual(baton.manifest()["protocol"], "1.1")
+        self.assertEqual({name: meaning.get("access") for name, meaning in baton.TOOLS.items()},
+                         {name: "sync" if name == "jira_sync_ticket" else "read" for name in baton.TOOLS})
+
     def test_every_tool_returns_the_envelope_and_failures_carry_their_kind(self):
         missing = self._result("jira_read_ticket", issue_key="DEMO-404")
         self.assertTrue(missing["isError"])
